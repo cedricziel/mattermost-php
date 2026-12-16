@@ -35,9 +35,9 @@ class FilesEndpoint
      * Upload a file
      * Uploads a file that can later be attached to a post.
      *
-     * This request can either be a multipart/form-data request with a channel_id, files and optional
-     * client_ids defined in the FormData, or it can be a request with the channel_id and filename
-     * defined as query parameters with the contents of a single file in the body of the request.
+     * This request can only be a multipart/form-data request with a channel_id, files and optional
+     * client_ids defined in the FormData. Channel_id and filename defined as query parameters
+     * with the contents of a single file in the body of the request is no longer supported.
      *
      * Only multipart/form-data requests are supported by server versions up to and including 4.7.
      * Server versions 4.8 and higher support both types of requests.
@@ -61,46 +61,50 @@ class FilesEndpoint
         ?string $filename = null,
     ): \CedricZiel\MattermostPhp\Client\Model\UploadFileResponse|\CedricZiel\MattermostPhp\Client\Model\DefaultBadRequestResponse|\CedricZiel\MattermostPhp\Client\Model\DefaultUnauthorizedResponse|\CedricZiel\MattermostPhp\Client\Model\DefaultForbiddenResponse|\CedricZiel\MattermostPhp\Client\Model\DefaultTooLargeResponse|\CedricZiel\MattermostPhp\Client\Model\DefaultNotImplementedResponse|\CedricZiel\MattermostPhp\Client\Response\BinaryResponse {
         $pathParameters = [];
-        $queryParameters = [];
+	    $queryParameters = [];
 
-        $queryParameters['channel_id'] = $channel_id;
-        $queryParameters['filename'] = $filename;
+	    $uri = rtrim($this->buildUri('/api/v4/files', $pathParameters, $queryParameters), '?');
 
-        // build URI through path and query parameters
-        $uri = $this->buildUri('/api/v4/files', $pathParameters, $queryParameters);
+	    $request = $this->requestFactory->createRequest('POST', $uri);
+	    $request = $request->withHeader('Authorization', 'Bearer ' . $this->token);
 
-        $request = $this->requestFactory->createRequest('POST', $uri);
-        $request = $request->withHeader('Authorization', 'Bearer ' . $this->token);
+	    // Build multipart form data
+	    $multipartFields = [];
+	    if ($files !== null) {
+		    $multipartFields['files'] = [
+			    'contents' => $files,
+			    'name' => 'files',
+			    'filename' => $filename,
+		    ];
+	    }
+	    if ($channel_id !== null) {
+		    $multipartFields['channel_id'] = $channel_id;
+	    }
+	    if ($client_ids !== null) {
+		    $multipartFields['client_ids'] = $client_ids;
+	    }
 
-        // Build multipart form data
-        $multipartFields = [];
-        if ($files !== null) {
-            $multipartFields['files'] = ['contents' => $files, 'filename' => 'files'];
-        }
-        if ($channel_id !== null) {
-            $multipartFields['channel_id'] = $channel_id;
-        }
-        if ($client_ids !== null) {
-            $multipartFields['client_ids'] = $client_ids;
-        }
+	    $multipart = $this->createMultipartStream($multipartFields);
+	    $bodyContent = (string) $multipart['stream'];
 
-        $multipart = $this->createMultipartStream($multipartFields);
-        $request = $request->withHeader('Content-Type', 'multipart/form-data; boundary=' . $multipart['boundary']);
-        $request = $request->withBody($multipart['stream']);
+	    $request = $request->withHeader('Content-Type', 'multipart/form-data; boundary=' . $multipart['boundary']);
+	    $request = $request->withHeader('Content-Length', (string) strlen($bodyContent));
+	    $request = $request->withHeader('Expect', '');
+	    $request = $request->withBody($this->streamFactory->createStream($bodyContent));
 
-        $response = $this->httpClient->sendRequest($request);
+	    $response = $this->httpClient->sendRequest($request);
 
-        $map = [];
-        $map[201] = \CedricZiel\MattermostPhp\Client\Model\UploadFileResponse::class;
-        $map[400] = \CedricZiel\MattermostPhp\Client\Model\DefaultBadRequestResponse::class;
-        $map[401] = \CedricZiel\MattermostPhp\Client\Model\DefaultUnauthorizedResponse::class;
-        $map[403] = \CedricZiel\MattermostPhp\Client\Model\DefaultForbiddenResponse::class;
-        $map[413] = \CedricZiel\MattermostPhp\Client\Model\DefaultTooLargeResponse::class;
-        $map[501] = \CedricZiel\MattermostPhp\Client\Model\DefaultNotImplementedResponse::class;
+	    $map = [];
+	    $map[201] = \CedricZiel\MattermostPhp\Client\Model\UploadFileResponse::class;
+	    $map[400] = \CedricZiel\MattermostPhp\Client\Model\DefaultBadRequestResponse::class;
+	    $map[401] = \CedricZiel\MattermostPhp\Client\Model\DefaultUnauthorizedResponse::class;
+	    $map[403] = \CedricZiel\MattermostPhp\Client\Model\DefaultForbiddenResponse::class;
+	    $map[413] = \CedricZiel\MattermostPhp\Client\Model\DefaultTooLargeResponse::class;
+	    $map[501] = \CedricZiel\MattermostPhp\Client\Model\DefaultNotImplementedResponse::class;
 
-        $binaryMediaTypes = ['application/octet-stream'];
+	    $binaryMediaTypes = ['application/octet-stream'];
 
-        return $this->mapResponseWithMediaTypes($response, $map, $binaryMediaTypes);
+	    return $this->mapResponseWithMediaTypes($response, $map, $binaryMediaTypes);
     }
 
     /**
